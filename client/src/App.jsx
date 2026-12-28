@@ -14,6 +14,10 @@ export default function App() {
   const [showCompare, setShowCompare] = useState(false);
   const [compareA, setCompareA] = useState("");
   const [compareB, setCompareB] = useState("");
+  const [compareSelA, setCompareSelA] = useState(null);
+  const [compareSelB, setCompareSelB] = useState(null);
+  const [compareSugA, setCompareSugA] = useState([]);
+  const [compareSugB, setCompareSugB] = useState([]);
   const [compareData, setCompareData] = useState(null);
   const [compareLoading, setCompareLoading] = useState(false);
   const [compareError, setCompareError] = useState("");
@@ -130,7 +134,10 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           city: data.city,
+          state: data.state || "",
           country: data.country,
+          lat: data.lat,
+          lon: data.lon,
           temperature: data.temperature,
           condition: data.condition,
           emoji: data.emoji,
@@ -176,14 +183,23 @@ export default function App() {
     }
   }
 
-  async function loadCoordsWeather(lat, lon, { save = true, isAuto = false } = {}) {
+  async function loadCoordsWeather(
+    lat,
+    lon,
+    { save = true, isAuto = false, cityName = "My Location", countryName = "", stateName = "" } = {}
+  ) {
     if (isAuto && manualSearchRef.current) return;
     setLoading(true);
     setError("");
-    if (!isAuto) setSelectedDay(null);
+    if (!isAuto) {
+      skipSuggestRef.current = true;
+      setShowSuggestions(false);
+      setSuggestions([]);
+      setSelectedDay(null);
+    }
 
     try {
-      const data = await fetchWeatherByCoords(lat, lon, "My Location", "");
+      const data = await fetchWeatherByCoords(lat, lon, cityName, countryName, stateName);
       if (isAuto && manualSearchRef.current) return;
 
       setWeather(data);
@@ -203,6 +219,22 @@ export default function App() {
     manualSearchRef.current = true;
     setDefaultNote(false);
     loadCityWeather(targetCity, { save: true, isAuto: false });
+  }
+
+  function searchBySavedPlace(item) {
+    manualSearchRef.current = true;
+    setDefaultNote(false);
+    if (typeof item.lat === "number" && typeof item.lon === "number") {
+      loadCoordsWeather(item.lat, item.lon, {
+        save: true,
+        isAuto: false,
+        cityName: item.city || item.name,
+        countryName: item.country || "",
+        stateName: item.state || item.admin1 || "",
+      });
+    } else {
+      loadCityWeather(item.city || item.name, { save: true, isAuto: false });
+    }
   }
 
   // Use browser geolocation to fetch weather for current coordinates
@@ -239,7 +271,7 @@ export default function App() {
   }
 
   function handleSelectSuggestion(item) {
-    searchWeather(item.name);
+    searchBySavedPlace(item);
   }
 
   async function handleClearHistory() {
@@ -266,7 +298,13 @@ export default function App() {
         const res = await fetch("/api/favorites", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ city: weather.city, country: weather.country }),
+          body: JSON.stringify({
+            city: weather.city,
+            state: weather.state || "",
+            country: weather.country,
+            lat: weather.lat,
+            lon: weather.lon,
+          }),
         });
         if (res.ok) fetchFavorites();
       }
@@ -286,6 +324,21 @@ export default function App() {
     }
   }
 
+  // Fetch autocomplete suggestions for compare inputs
+  async function handleCompareInput(value, which) {
+    if (which === "A") {
+      setCompareA(value);
+      setCompareSelA(null);
+      if (value.trim().length < 2) return setCompareSugA([]);
+      setCompareSugA(await suggestCities(value.trim()));
+    } else {
+      setCompareB(value);
+      setCompareSelB(null);
+      if (value.trim().length < 2) return setCompareSugB([]);
+      setCompareSugB(await suggestCities(value.trim()));
+    }
+  }
+
   // Compare two cities side by side without saving to search history
   async function handleCompare(e) {
     e.preventDefault();
@@ -296,12 +349,19 @@ export default function App() {
       return;
     }
 
+    setCompareSugA([]);
+    setCompareSugB([]);
     setCompareLoading(true);
     setCompareError("");
     try {
+      const fetchOne = (name, sel) =>
+        sel
+          ? fetchWeatherByCoords(sel.latitude, sel.longitude, sel.name, sel.country, sel.admin1)
+          : fetchWeatherByCity(name);
+
       const [dataA, dataB] = await Promise.all([
-        fetchWeatherByCity(first),
-        fetchWeatherByCity(second),
+        fetchOne(first, compareSelA),
+        fetchOne(second, compareSelB),
       ]);
       setCompareData([dataA, dataB]);
     } catch (err) {
@@ -432,18 +492,70 @@ export default function App() {
           <section className="compare-section">
             <h3>Compare Two Cities</h3>
             <form className="compare-form" onSubmit={handleCompare}>
-              <input
-                type="text"
-                value={compareA}
-                onChange={(e) => setCompareA(e.target.value)}
-                placeholder="First city (e.g., Delhi)"
-              />
-              <input
-                type="text"
-                value={compareB}
-                onChange={(e) => setCompareB(e.target.value)}
-                placeholder="Second city (e.g., Mumbai)"
-              />
+              <div className="compare-input-wrap">
+                <input
+                  type="text"
+                  value={compareA}
+                  onChange={(e) => handleCompareInput(e.target.value, "A")}
+                  onBlur={() => setTimeout(() => setCompareSugA([]), 150)}
+                  placeholder="First city (e.g., Delhi)"
+                  autoComplete="off"
+                />
+                {compareSugA.length > 0 && (
+                  <ul className="suggestions-list">
+                    {compareSugA.map((item) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          className="suggestion-item"
+                          onMouseDown={() => {
+                            setCompareA(item.name);
+                            setCompareSelA(item);
+                            setCompareSugA([]);
+                          }}
+                        >
+                          <span className="suggestion-name">{item.name}</span>
+                          <span className="suggestion-meta">
+                            {[item.admin1, item.country].filter(Boolean).join(", ")}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="compare-input-wrap">
+                <input
+                  type="text"
+                  value={compareB}
+                  onChange={(e) => handleCompareInput(e.target.value, "B")}
+                  onBlur={() => setTimeout(() => setCompareSugB([]), 150)}
+                  placeholder="Second city (e.g., Mumbai)"
+                  autoComplete="off"
+                />
+                {compareSugB.length > 0 && (
+                  <ul className="suggestions-list">
+                    {compareSugB.map((item) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          className="suggestion-item"
+                          onMouseDown={() => {
+                            setCompareB(item.name);
+                            setCompareSelB(item);
+                            setCompareSugB([]);
+                          }}
+                        >
+                          <span className="suggestion-name">{item.name}</span>
+                          <span className="suggestion-meta">
+                            {[item.admin1, item.country].filter(Boolean).join(", ")}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
               <button type="submit" disabled={compareLoading}>
                 {compareLoading ? "Comparing..." : "Compare"}
               </button>
@@ -494,7 +606,7 @@ export default function App() {
                   <button
                     type="button"
                     className="fav-chip-name"
-                    onClick={() => searchWeather(fav.city)}
+                    onClick={() => searchBySavedPlace(fav)}
                   >
                     ★ {fav.city}
                   </button>
@@ -527,7 +639,7 @@ export default function App() {
                   key={item._id}
                   type="button"
                   className="chip"
-                  onClick={() => searchWeather(item.city)}
+                  onClick={() => searchBySavedPlace(item)}
                 >
                   <span>{item.emoji}</span>
                   <span>{item.city}</span>

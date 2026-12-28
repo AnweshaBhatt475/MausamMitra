@@ -77,11 +77,13 @@ export async function suggestCities(query) {
     name: place.name,
     admin1: place.admin1 || "",
     country: place.country || "",
+    latitude: place.latitude,
+    longitude: place.longitude,
   }));
 }
 
 // Fetch weather, air quality & 5-day forecast directly from Open-Meteo by coordinates
-export async function fetchWeatherByCoords(lat, lon, cityName, countryName = "") {
+export async function fetchWeatherByCoords(lat, lon, cityName, countryName = "", stateName = "") {
   const forecastUrl =
     `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
     `&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day` +
@@ -155,6 +157,7 @@ export async function fetchWeatherByCoords(lat, lon, cityName, countryName = "")
 
   return {
     city: cityName,
+    state: stateName,
     country: countryName,
     lat,
     lon,
@@ -188,5 +191,11 @@ export async function fetchWeatherByCity(cityQuery) {
   }
 
   const place = geoData.results[0];
-  return fetchWeatherByCoords(place.latitude, place.longitude, place.name, place.country || "");
+  return fetchWeatherByCoords(
+    place.latitude,
+    place.longitude,
+    place.name,
+    place.country || "",
+    place.admin1 || ""
+  );
 }

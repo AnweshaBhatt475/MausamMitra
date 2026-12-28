@@ -31,9 +31,13 @@ const isDbConnected = () => mongoose.connection.readyState === 1;
 
 // Save search entry to MongoDB or in-memory fallback (no duplicates, newest first, max 5)
 async function saveSearch(entry) {
-  const escaped = entry.city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedCity = entry.city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedCountry = (entry.country || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (isDbConnected()) {
-    await SearchHistory.deleteMany({ city: { $regex: new RegExp(`^${escaped}$`, "i") } });
+    await SearchHistory.deleteMany({
+      city: { $regex: new RegExp(`^${escapedCity}$`, "i") },
+      country: { $regex: new RegExp(`^${escapedCountry}$`, "i") },
+    });
     await SearchHistory.create(entry);
     const all = await SearchHistory.find().sort({ searchedAt: -1 });
     if (all.length > 5) {
@@ -42,7 +46,11 @@ async function saveSearch(entry) {
     }
   } else {
     memoryHistory = memoryHistory.filter(
-      (item) => item.city.toLowerCase() !== entry.city.toLowerCase()
+      (item) =>
+        !(
+          item.city.toLowerCase() === entry.city.toLowerCase() &&
+          (item.country || "").toLowerCase() === (entry.country || "").toLowerCase()
+        )
     );
     memoryHistory.unshift({ ...entry, _id: Date.now().toString(), searchedAt: new Date() });
     memoryHistory = memoryHistory.slice(0, 5);
@@ -65,11 +73,20 @@ app.get("/api/history", async (_req, res) => {
 // POST save a city search to history
 app.post("/api/history", async (req, res) => {
   try {
-    const { city, country = "", temperature, condition, emoji = "🌤️" } = req.body;
+    const { city, state = "", country = "", lat, lon, temperature, condition, emoji = "🌤️" } = req.body;
     if (!city || typeof temperature !== "number" || !condition) {
       return res.status(400).json({ error: "city, temperature, and condition are required." });
     }
-    await saveSearch({ city: city.trim(), country, temperature, condition, emoji });
+    await saveSearch({
+      city: city.trim(),
+      state,
+      country,
+      ...(typeof lat === "number" && { lat }),
+      ...(typeof lon === "number" && { lon }),
+      temperature,
+      condition,
+      emoji,
+    });
     res.status(201).json({ message: "Search saved." });
   } catch {
     res.status(500).json({ error: "Failed to save search." });
@@ -106,18 +123,37 @@ app.get("/api/favorites", async (_req, res) => {
 app.post("/api/favorites", async (req, res) => {
   try {
     const city = (req.body.city || "").trim();
+    const state = (req.body.state || "").trim();
     const country = (req.body.country || "").trim();
+    const { lat, lon } = req.body;
     if (!city) return res.status(400).json({ error: "City name is required." });
 
     if (isDbConnected()) {
-      const existing = await FavoriteCity.findOne({ city });
+      const existing = await FavoriteCity.findOne({ city, country });
       if (existing) return res.json(existing);
-      const created = await FavoriteCity.create({ city, country });
+      const created = await FavoriteCity.create({
+        city,
+        state,
+        country,
+        ...(typeof lat === "number" && { lat }),
+        ...(typeof lon === "number" && { lon }),
+      });
       return res.status(201).json(created);
     }
 
-    if (!memoryFavorites.some((f) => f.city.toLowerCase() === city.toLowerCase())) {
-      memoryFavorites.unshift({ _id: Date.now().toString(), city, country, addedAt: new Date() });
+    const existsInMemory = memoryFavorites.some(
+      (f) => f.city.toLowerCase() === city.toLowerCase() && (f.country || "").toLowerCase() === country.toLowerCase()
+    );
+    if (!existsInMemory) {
+      memoryFavorites.unshift({
+        _id: Date.now().toString(),
+        city,
+        state,
+        country,
+        ...(typeof lat === "number" && { lat }),
+        ...(typeof lon === "number" && { lon }),
+        addedAt: new Date(),
+      });
     }
     res.status(201).json(memoryFavorites[0]);
   } catch {

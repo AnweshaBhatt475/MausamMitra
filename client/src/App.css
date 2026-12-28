@@ -347,9 +347,15 @@ body {
   flex-wrap: wrap;
 }
 
-.compare-form input {
+.compare-input-wrap {
+  position: relative;
   flex: 1;
   min-width: 150px;
+  z-index: 15;
+}
+
+.compare-input-wrap input {
+  width: 100%;
   background: rgba(30, 41, 59, 0.85);
   border: 1px solid rgba(148, 163, 184, 0.3);
   border-radius: 10px;
