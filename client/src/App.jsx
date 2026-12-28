@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import WeatherMap from "./WeatherMap.jsx";
+import { fetchWeatherByCity, fetchWeatherByCoords, suggestCities } from "./weatherApi.js";
 
 export default function App() {
   const [city, setCity] = useState("");
@@ -93,12 +94,9 @@ export default function App() {
 
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/suggest?q=${encodeURIComponent(query)}`);
-        if (res.ok) {
-          const data = await res.json();
-          setSuggestions(data);
-          setShowSuggestions(data.length > 0);
-        }
+        const data = await suggestCities(query);
+        setSuggestions(data);
+        setShowSuggestions(data.length > 0);
       } catch {
         setSuggestions([]);
       }
@@ -125,6 +123,25 @@ export default function App() {
     }
   }
 
+  async function saveSearchToBackend(data) {
+    try {
+      await fetch("/api/history", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          city: data.city,
+          country: data.country,
+          temperature: data.temperature,
+          condition: data.condition,
+          emoji: data.emoji,
+        }),
+      });
+      fetchHistory();
+    } catch {
+      // Weather still works if backend is asleep or down
+    }
+  }
+
   async function loadCityWeather(targetCity, { save = true, isAuto = false } = {}) {
     const query = targetCity.trim();
     if (!query) {
@@ -143,18 +160,16 @@ export default function App() {
     setError("");
 
     try {
-      const res = await fetch(`/api/weather/${encodeURIComponent(query)}${save ? "" : "?save=false"}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not fetch weather.");
+      const data = await fetchWeatherByCity(query);
       if (isAuto && manualSearchRef.current) return;
 
       setWeather(data);
       skipSuggestRef.current = true;
       setCity(data.city);
-      if (save) fetchHistory();
+      if (save) saveSearchToBackend(data);
     } catch (err) {
       if (!isAuto || !manualSearchRef.current) {
-        setError(err.message || "Unable to connect to the server.");
+        setError(err.message || "Unable to fetch weather.");
       }
     } finally {
       setLoading(false);
@@ -168,17 +183,13 @@ export default function App() {
     if (!isAuto) setSelectedDay(null);
 
     try {
-      const res = await fetch(
-        `/api/weather/coords?lat=${lat}&lon=${lon}${save ? "" : "&save=false"}`
-      );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not fetch location weather.");
+      const data = await fetchWeatherByCoords(lat, lon, "My Location", "");
       if (isAuto && manualSearchRef.current) return;
 
       setWeather(data);
       skipSuggestRef.current = true;
       setCity(data.city);
-      if (save) fetchHistory();
+      if (save) saveSearchToBackend(data);
     } catch (err) {
       if (!isAuto || !manualSearchRef.current) {
         setError(err.message || "Unable to fetch weather for your location.");
@@ -288,13 +299,10 @@ export default function App() {
     setCompareLoading(true);
     setCompareError("");
     try {
-      const [resA, resB] = await Promise.all([
-        fetch(`/api/weather/${encodeURIComponent(first)}?save=false`),
-        fetch(`/api/weather/${encodeURIComponent(second)}?save=false`),
+      const [dataA, dataB] = await Promise.all([
+        fetchWeatherByCity(first),
+        fetchWeatherByCity(second),
       ]);
-      const [dataA, dataB] = await Promise.all([resA.json(), resB.json()]);
-      if (!resA.ok) throw new Error(dataA.error || `Could not load ${first}`);
-      if (!resB.ok) throw new Error(dataB.error || `Could not load ${second}`);
       setCompareData([dataA, dataB]);
     } catch (err) {
       setCompareError(err.message || "Failed to compare cities.");

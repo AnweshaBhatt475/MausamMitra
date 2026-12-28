@@ -66,18 +66,26 @@ Most weather websites show a lot of numbers. This app also tells you, in simple 
 ## 5. How does it work?
 
 ```text
-You  →  React (screen)  →  Express (server)  →  Open-Meteo (weather data)
-                                  ↓
-                        MongoDB Atlas (database)
+You  →  React (screen)  →  Open-Meteo (geocoding, weather & air quality)
+              ↓
+        Express (server)  →  MongoDB Atlas (history & favourites)
 ```
 
-1. You type a city.
-2. React sends the name to the Express server.
-3. The server asks Open-Meteo where that city is (latitude and longitude).
-4. It then asks for the weather and air quality at that place.
-5. The server checks the alert rules.
-6. It saves your search in MongoDB.
-7. React shows the result on the screen.
+1. You type a city (or allow browser location).
+2. React (`weatherApi.js`) calls Open-Meteo directly from your browser to get coordinates, weather, 5-day forecast, and air quality.
+3. React checks the alert rules and builds the advice line—so weather still works even if the backend server is asleep or offline.
+4. For manual searches and favourites, React calls the Express server to save/load data in MongoDB (automatic initial loads are not saved).
+
+### Server API Endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/history` | Get last 5 recent searches |
+| `POST` | `/api/history` | Save a manual search (deduplicated, newest first, max 5) |
+| `DELETE` | `/api/history` | Clear recent searches |
+| `GET` | `/api/favorites` | Get saved favourite cities |
+| `POST` | `/api/favorites` | Add a favourite city |
+| `DELETE` | `/api/favorites/:city` | Remove a favourite city |
 
 ---
 
