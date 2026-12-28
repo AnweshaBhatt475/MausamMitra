@@ -172,21 +172,56 @@ Go to `http://localhost:5173`.
 
 ---
 
-## 9. Put it online (Render)
+## 9. Put it online
 
-1. Upload the project to GitHub, without the `.env` file.
-2. On [render.com](https://render.com), create a **New → Web Service** and select your repository.
-3. Use these settings:
+**Live website:** `https://YOUR-SITE.vercel.app`
+**Backend:** https://mausammitra-2iax.onrender.com
+
+The app is deployed in two parts:
+- **Frontend** (what you see) on **Vercel**
+- **Backend** (server and database connection) on **Render**
+
+### Step 1: Upload to GitHub
+Push the project to GitHub **without** the `.env` file.
+
+### Step 2: Allow database access
+In MongoDB Atlas, open **Network Access** and add `0.0.0.0/0` so Render can connect. This allows any IP address, so use a strong password.
+
+### Step 3: Deploy the backend on Render
+Create a **New → Web Service**, select the repository and use these settings:
 
 | Setting | Value |
 |---|---|
-| Build Command | `npm install --prefix client --include=dev && npm run build --prefix client && npm install --prefix server` |
-| Start Command | `node server/server.js` |
+| Root Directory | `server` |
+| Build Command | `npm install` |
+| Start Command | `node server.js` |
 | Environment Variable | `MONGODB_URI` = your connection string |
 
-4. In Atlas **Network Access**, add `0.0.0.0/0` so Render can connect. This allows any IP address, so use a strong password.
+### Step 4: Connect frontend and backend
+The file `client/vercel.json` sends every `/api` request to the backend:
 
-A free Render service sleeps when unused, so the first visit may take about a minute.
+```json
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://mausammitra-2iax.onrender.com/api/:path*"
+    }
+  ]
+}
+```
+
+### Step 5: Deploy the frontend on Vercel
+Choose **Add New → Project**, import the repository and use these settings:
+
+| Setting | Value |
+|---|---|
+| Root Directory | `client` |
+| Framework Preset | Vite |
+| Build Command | `npm run build` |
+| Output Directory | `dist` |
+
+> A free Render service sleeps when unused. History and favourites may take about a minute to respond on the first visit.
 
 ---
 
