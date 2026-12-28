@@ -1,0 +1,8 @@
+{
+    "rewrites": [
+        {
+            "source": "/api/:path*",
+            "destination": "https://mausammitra-2iax.onrender.com/api/:path*"
+        }
+    ]
+}
